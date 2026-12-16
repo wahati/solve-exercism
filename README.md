@@ -1,2 +1,2 @@
-# solve-exercism-in-csharp
-Solve C# problems on Exercism.
+# solve-exercism
+Solve problems on Exercism.
