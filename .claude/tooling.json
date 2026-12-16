@@ -1,0 +1,53 @@
+{
+  "_comment": "Single source of truth for tool versions, links and update commands. Read by .claude/hooks/check-tooling.py and referenced by .claude/CLAUDE.md. Edit here, not in the hook.",
+  "exercism_cli": {
+    "repo": "https://github.com/exercism/cli",
+    "latest_release_api": "https://api.github.com/repos/exercism/cli/releases/latest",
+    "releases_page": "https://github.com/exercism/cli/releases",
+    "docs": "https://exercism.org/docs/using/solving-exercises/working-locally",
+    "binary": "~/.local/bin/exercism",
+    "version_command": ["exercism", "version"],
+    "asset_pattern": "exercism-{version}-linux-x86_64.tar.gz",
+    "download_url_pattern": "https://github.com/exercism/cli/releases/download/v{version}/{asset}",
+    "checksums_url_pattern": "https://github.com/exercism/cli/releases/download/v{version}/exercism_checksums.txt",
+    "update_steps": [
+      "Download the asset and exercism_checksums.txt into a NEW empty directory (not the repo).",
+      "grep linux-x86_64 exercism_checksums.txt | sha256sum -c -   (must print OK)",
+      "tar -xf <asset> -C <empty dir>; install -m 0755 <empty dir>/exercism ~/.local/bin/exercism",
+      "exercism version   (confirm the new version)"
+    ],
+    "notes": "Old asset names like exercism-linux-64bit.tgz no longer exist; the current name is exercism-<version>-linux-x86_64.tar.gz."
+  },
+  "dotnet_sdk": {
+    "install_dir": "~/.dotnet",
+    "channel": "11.0",
+    "channel_note": "The C# track requires SDK >= 11.0 (see csharp_track.installation_doc). Installed from Microsoft, NOT apt (Ubuntu apt only has 10.0), so apt will never update it.",
+    "releases_index": "https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json",
+    "download_page": "https://dotnet.microsoft.com/download/dotnet/11.0",
+    "install_script_url": "https://dot.net/v1/dotnet-install.sh",
+    "install_script_docs": "https://learn.microsoft.com/dotnet/core/tools/dotnet-install-script",
+    "update_steps": [
+      "Download dotnet-install.sh into a NEW empty directory (not the repo).",
+      "bash dotnet-install.sh --channel 11.0 --install-dir ~/.dotnet   (installs the latest 11.0 SDK next to the existing one)",
+      "~/.dotnet/dotnet --list-sdks   (confirm)"
+    ],
+    "env": {
+      "DOTNET_ROOT": "~/.dotnet",
+      "PATH_prepend": ["~/.dotnet", "~/.dotnet/tools"]
+    }
+  },
+  "csharp_track": {
+    "track_page": "https://exercism.org/tracks/csharp",
+    "repo": "https://github.com/exercism/csharp",
+    "installation_doc": "https://raw.githubusercontent.com/exercism/csharp/main/docs/INSTALLATION.md",
+    "tests_doc": "https://raw.githubusercontent.com/exercism/csharp/main/docs/TESTS.md",
+    "global_json": "https://raw.githubusercontent.com/exercism/csharp/main/global.json",
+    "sample_csproj":"https://raw.githubusercontent.com/exercism/csharp/main/exercises/practice/hello-world/HelloWorld.csproj",
+    "notes": "Re-check installation_doc when the version check reports a new .NET major (the required minimum SDK can change)."
+  },
+  "check": {
+    "cache_file": "~/.cache/solve-exercism-tooling-check.json",
+    "cache_ttl_hours": 24,
+    "network_timeout_seconds": 3
+  }
+}
