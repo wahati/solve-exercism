@@ -11,6 +11,10 @@
 #   logctl.py off <session_id>                            關閉記錄
 #   - on 沒給題目：自動選「solution 檔最近被修改過」的題目。
 #   - on 順便跑一次 unskip.py：使用者自己用 `! exercism download` 下載時 hook 不會觸發，這裡補上（冪等）。
+#   - on 也會把當下的題目資料夾存成快照 refs/exercism/<slug>/checkmate-N，並印出兩份 diff（不含 conversation.md）：
+#       基準 → 這次：使用者實際寫的內容（基準由 check-translation.py 在前置作業完成時建立）
+#       上次 checkmate → 這次：兩次提交之間改了什麼
+#     細節見 exercise_common.py 的 git 區段。
 # 狀態檔與欄位說明見 exercise_common.py。
 # 輸出：一行狀態訊息（會被 skill 載入時嵌進 prompt，Claude 看得到）。
 # ============================================================
@@ -18,7 +22,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from exercise_common import PROJECT_DIR, load_state, pick_exercise, save_state  # noqa: E402
+from exercise_common import (PROJECT_DIR, folder_diff, load_state, pick_exercise, ref_base, resolve,  # noqa: E402
+                             save_state, snapshots, take_snapshot)
 from unskip import unskip_dir  # noqa: E402
 
 
@@ -48,6 +53,26 @@ def main(argv):
     save_state(state)
     note = "（補移除了 {} 個 Skip）".format(removed) if removed else ""
     print("[logctl] 記錄已開啟：{}（這一輪會附上 solution 快照）{}".format(os.path.relpath(folder, PROJECT_DIR), note))
+    report_diffs(folder)
+
+
+def report_diffs(folder):
+    """存這次 /checkmate 的快照，並印出「基準 → 這次」（使用者實際寫的內容）與「上次 → 這次」的 diff。"""
+    slug = os.path.basename(folder)
+    prev = snapshots(slug)
+    n, sha = take_snapshot(folder)
+    if n is None:
+        print("[logctl] 快照失敗（{}），這次沒有 diff 可看".format(sha))
+        return
+    print("[logctl] 已存快照 {}checkmate-{}".format(ref_base(slug), n))
+    base = resolve(ref_base(slug) + "baseline")
+    if base:
+        print("[logctl] 基準 → 這次（= 使用者實際寫的內容；diff 以外的程式碼是 stub 原有的，不是使用者寫的）：\n" + folder_diff(base, sha, folder))
+    else:
+        print("[logctl] 這題沒有基準（{}baseline 不存在，例如在基準機制之前下載的題目）：無法從 git 分辨哪些是 stub 原有的內容，"
+              "要判斷使用者寫了什麼，請對照 upstream 的 stub（https://github.com/exercism/csharp/tree/main/exercises）".format(ref_base(slug)))
+    if prev:
+        print("[logctl] 上次 checkmate-{} → 這次：\n".format(prev[-1][0]) + folder_diff(prev[-1][1], sha, folder))
 
 
 if __name__ == "__main__":

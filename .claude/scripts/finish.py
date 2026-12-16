@@ -98,7 +98,8 @@ def main(argv):
     entry.update({"armed": None, "submit": False})
     state[session] = entry
     save_state(state)
-    print("[finish] 4/4 記錄已關閉。伺服器端的測試結果請到 Exercism 網站確認；不對的話修正後再 /checkmate，最後再 /stalemate 重新 submit")
+    print("[finish] 4/4 記錄已關閉。請到上面的網址確認伺服器端的測試結果：通過的話在網站上按「Mark as complete」"
+          "（CLI 沒有標記完成的指令，submit 後只會是 solved）；不對的話修正後再 /checkmate，最後再 /stalemate 重新 submit")
 
 
 if __name__ == "__main__":

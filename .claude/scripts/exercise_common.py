@@ -14,10 +14,16 @@
 import glob
 import json
 import os
+import re
+import subprocess
+import tempfile
 
 PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 TRACK = "csharp"
 STATE_FILE = os.path.expanduser("~/.cache/solve-exercism-log-state.json")
+# 新下載題目的 README 翻譯待驗收狀態（{session_id: {"dir": 題目資料夾, "blocks": 已擋次數}}）：
+# unskip-after-download.py 寫入，check-translation.py（Stop hook）驗收後清掉。
+SETUP_STATE_FILE = os.path.expanduser("~/.cache/solve-exercism-setup-state.json")
 
 
 def load_state():
@@ -91,3 +97,98 @@ def tool_env():
     env["PATH"] = os.pathsep.join([root, os.path.join(root, "tools"), os.path.expanduser("~/.local/bin"),
                                    env.get("PATH", "")])
     return env
+
+
+# ------------------------------------------------------------
+# git：基準 commit 與 /checkmate 快照
+#   refs/exercism/<slug>/baseline      題目前置作業（下載、移除 Skip、翻譯）完成後的 commit。
+#                                      之後 diff 基準 → 現在 = 使用者實際寫的內容（不會把 stub 原有的寫法誤認成使用者的）。
+#   refs/exercism/<slug>/checkmate-N   第 N 次 /checkmate 當下的題目資料夾（commit 物件，用暫時的 index 建立）。
+#                                      不動 working tree / index / branch，不出現在 git log，git push 預設也不會推。
+#   列出：git for-each-ref refs/exercism/    刪除：git update-ref -d <ref>
+# ------------------------------------------------------------
+SNAPSHOT = re.compile(r"/checkmate-(\d+)$")
+
+
+def git(*args, env=None):
+    return subprocess.run(["git", *args], cwd=PROJECT_DIR, capture_output=True, text=True, env=env)
+
+
+def rel(folder):
+    return os.path.relpath(folder, PROJECT_DIR)
+
+
+def ref_base(slug):
+    return "refs/exercism/{}/".format(slug)
+
+
+def resolve(ref):
+    r = git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def commit_folder(folder, message):
+    """只 add 並 commit 這個資料夾。回傳 (狀態, 說明)，狀態：committed / clean（沒有變更）/ error。"""
+    p = rel(folder)
+    a = git("add", "--", p)
+    if a.returncode != 0:
+        return "error", a.stderr.strip()
+    if git("diff", "--cached", "--quiet", "--", p).returncode == 0:
+        return "clean", ""
+    c = git("commit", "-m", message, "--", p)
+    return ("committed", "") if c.returncode == 0 else ("error", (c.stdout + c.stderr).strip())
+
+
+def set_baseline(folder):
+    """資料夾沒有未 commit 的變更時，把目前 HEAD 記成這題的基準。回傳是否成功。"""
+    if git("status", "--porcelain", "--", rel(folder)).stdout.strip():
+        return False
+    head = resolve("HEAD")
+    return bool(head) and git("update-ref", ref_base(os.path.basename(folder)) + "baseline", head).returncode == 0
+
+
+def snapshots(slug):
+    """[(N, sha)]，依 N 排序。"""
+    r = git("for-each-ref", "--format=%(refname) %(objectname)", ref_base(slug))
+    out = []
+    for line in r.stdout.splitlines():
+        name, _, sha = line.partition(" ")
+        m = SNAPSHOT.search(name)
+        if m:
+            out.append((int(m.group(1)), sha))
+    return sorted(out)
+
+
+def take_snapshot(folder):
+    """把目前的題目資料夾存成 refs/exercism/<slug>/checkmate-N。回傳 (N, sha)；失敗回傳 (None, 錯誤訊息)。"""
+    slug, p = os.path.basename(folder), rel(folder)
+    with tempfile.TemporaryDirectory() as td:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(td, "index"))
+        for args in (("read-tree", "HEAD"), ("add", "-A", "--", p)):
+            r = git(*args, env=env)
+            if r.returncode != 0:
+                return None, r.stderr.strip()
+        tree = git("write-tree", env=env)
+        if tree.returncode != 0:
+            return None, tree.stderr.strip()
+    n = (snapshots(slug) or [(0, "")])[-1][0] + 1
+    c = git("commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m", "checkmate snapshot {} #{}".format(p, n))
+    if c.returncode != 0:
+        return None, c.stderr.strip()
+    sha = c.stdout.strip()
+    u = git("update-ref", ref_base(slug) + "checkmate-{}".format(n), sha)
+    return (n, sha) if u.returncode == 0 else (None, u.stderr.strip())
+
+
+def folder_diff(a, b, folder, max_lines=200):
+    """a → b 在這個資料夾內的 diff（不含 conversation.md）。超過 max_lines 行就截斷。"""
+    p = rel(folder)
+    r = git("diff", a, b, "--", p, ":(exclude){}/conversation.md".format(p))
+    if r.returncode != 0:
+        return "（diff 失敗：{}）".format(r.stderr.strip())
+    lines = r.stdout.splitlines()
+    if not lines:
+        return "（沒有變更）"
+    if len(lines) > max_lines:
+        lines = lines[:max_lines] + ["…（共 {} 行，只列前 {} 行；完整內容：git diff {} {} -- {}）".format(len(lines), max_lines, a[:12], b[:12], p)]
+    return "\n".join(lines)
